@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Scalar.AspNetCore;
 using Serilog;
 using Serilog.Events;
@@ -27,16 +26,29 @@ public static class Program
         if (section.Exists())
         {
             origins = [.. section.AsEnumerable()
-                .Where(p => !string.IsNullOrEmpty(p.Value))
-                .Select(p => p.Value!)];
+                    .Where(p => !string.IsNullOrWhiteSpace(p.Value))
+                    .Select(p => p.Value!.Trim())
+                    .Distinct()];
         }
+
+        // a "*" origin means any origin: the CORS protocol forbids
+        // combining a wildcard origin with credentials, so in this case
+        // we allow any origin without credentials
+        bool anyOrigin = origins.Contains("*");
 
         services.AddCors(o => o.AddPolicy("CorsPolicy", builder =>
         {
-            builder.AllowAnyMethod()
-                .AllowAnyHeader()
-                .AllowCredentials()
-                .WithOrigins(origins);
+            builder.AllowAnyMethod().AllowAnyHeader();
+
+            if (anyOrigin)
+            {
+                builder.AllowAnyOrigin();
+            }
+            else
+            {
+                // https://github.com/aspnet/SignalR/issues/2110 for AllowCredentials
+                builder.AllowCredentials().WithOrigins(origins);
+            }
         }));
     }
 
