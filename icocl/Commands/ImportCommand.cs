@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Serilog;
 using Spectre.Console;
 using Spectre.Console.Cli;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,7 +24,7 @@ internal sealed class ImportCommand : AsyncCommand<ImportCommandSettings>
         AnsiConsole.MarkupLine(
             $"Database: [cyan]{Markup.Escape(settings.Database)}[/]");
         AnsiConsole.MarkupLine("Languages: [cyan]" +
-            (settings.Languages.Count == 0
+            (settings.Languages.Length == 0
                 ? "all"
                 : Markup.Escape(string.Join(", ", settings.Languages))) +
             "[/]");
@@ -97,7 +96,7 @@ internal sealed class ImportCommandSettings : DatabaseCommandSettings
     [CommandOption("-l|--language <LANGUAGE>")]
     [Description("The language(s) to import (BCP 47 or folder code; " +
         "repeatable). Default: all. English is always imported.")]
-    public List<string> Languages { get; set; } = [];
+    public string[] Languages { get; set; } = [];
 
     /// <summary>
     /// True to skip the Shakespeare text-only notations.

@@ -3,6 +3,7 @@
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
     <File Path="buildnpub.ps1" />
+    <File Path="DEVELOPER.md" />
     <File Path="Dockerfile" />
     <File Path="global.json" />
     <File Path="nuget.config" />

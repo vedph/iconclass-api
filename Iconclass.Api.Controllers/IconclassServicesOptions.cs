@@ -91,4 +91,23 @@ public class IconclassServicesOptions
     /// The maximum page size for lookups (default: 100).
     /// </summary>
     public int MaxPageSize { get; set; } = 100;
+
+    /// <summary>
+    /// The maximum number of thesaurus keywords searched when a lookup is
+    /// extended via keyword references (default: 10).
+    /// </summary>
+    public int MaxExpandedTerms { get; set; } = 10;
+
+    /// <summary>
+    /// True to allow clients to request Wikidata labels (parameter
+    /// <c>wikidata</c>), fetched from the Wikidata API (default: true).
+    /// When false, the parameter is ignored.
+    /// </summary>
+    public bool EnableWikidata { get; set; } = true;
+
+    /// <summary>
+    /// The user agent for Wikidata requests, or null for the default.
+    /// Wikimedia asks automated clients to use a descriptive user agent.
+    /// </summary>
+    public string? WikidataUserAgent { get; set; }
 }

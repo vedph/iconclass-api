@@ -26,6 +26,24 @@ public static partial class IcoNotationSyntax
         RegexOptions.CultureInvariant)]
     private static partial Regex KeyRegex();
 
+    // a Wikidata ID as bracket value: wd:Q123
+    [GeneratedRegex(@"^\s*wd\s*:\s*(Q[0-9]+)\s*$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex WikidataRegex();
+
+    /// <summary>
+    /// Gets the Wikidata entity ID from the specified bracket value, when it
+    /// has the form <c>wd:Q123</c> (case-insensitive).
+    /// </summary>
+    /// <param name="value">The bracket value, or null.</param>
+    /// <returns>The entity ID (e.g. <c>Q123</c>), or null.</returns>
+    public static string? GetWikidataId(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return null;
+        Match m = WikidataRegex().Match(value);
+        return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
+    }
+
     // a doubled uppercase letter
     [GeneratedRegex(@"([A-Z])\1", RegexOptions.CultureInvariant)]
     private static partial Regex DoubledLetterRegex();

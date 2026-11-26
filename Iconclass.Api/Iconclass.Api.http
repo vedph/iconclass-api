@@ -31,3 +31,15 @@ Accept: application/json
 ### lookup: keys of 25F23(LION) matching "herald"
 GET {{host}}/api/iconclass/lookup?id=25F23(LION)&type=Key&text=herald
 Accept: application/json
+
+### lookup: relevance ranking (whole-word matches first, with score)
+GET {{host}}/api/iconclass/lookup?id=7&text=bath&sort=Relevance
+Accept: application/json
+
+### lookup: extend via the keyword thesaurus when nothing is found
+GET {{host}}/api/iconclass/lookup?text=abaddon&expandRefs=true
+Accept: application/json
+
+### parse with Wikidata labels for (wd:Q...) values
+GET {{host}}/api/iconclass/parse?id=11H(wd:Q676555)59&language=it&wikidata=true
+Accept: application/json

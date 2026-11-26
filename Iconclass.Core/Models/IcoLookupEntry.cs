@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Iconclass.Core;
 
 /// <summary>
@@ -54,6 +56,19 @@ public class IcoLookupEntry
     /// True if keys can be appended to this entry (always false for keys).
     /// </summary>
     public bool HasKeys { get; set; }
+
+    /// <summary>
+    /// The relevance score (0-1, higher is better), when sorting by
+    /// relevance; else null.
+    /// </summary>
+    public double? Score { get; set; }
+
+    /// <summary>
+    /// The thesaurus keywords searched instead of the typed text, when the
+    /// search was extended via references because the text found nothing;
+    /// else null.
+    /// </summary>
+    public IList<string>? ExpandedTerms { get; set; }
 
     /// <summary>
     /// Returns a string that represents this object.

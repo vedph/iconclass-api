@@ -22,10 +22,11 @@ internal sealed class ParseCommand : AsyncCommand<ParseCommandSettings>
     {
         await using PgSqlIconclassRepository repository = new(
             ConfigurationService.GetConnectionString(settings.Database));
-        IconclassService service = new(repository);
+        using WikidataLabelProvider wikidata = new();
+        IconclassService service = new(repository, null, wikidata);
 
         IcoParseResult result = await service.ParseAsync(settings.Id,
-            settings.Language, cancellationToken);
+            settings.Language, settings.Wikidata, cancellationToken);
 
         if (result.Error != null)
         {
@@ -98,4 +99,12 @@ internal sealed class ParseCommandSettings : DatabaseCommandSettings
     [Description("The language for texts")]
     [DefaultValue("en")]
     public string Language { get; set; } = "en";
+
+    /// <summary>
+    /// True to resolve Wikidata labels.
+    /// </summary>
+    [CommandOption("-w|--wikidata")]
+    [Description("Show Wikidata labels for (wd:Q...) values")]
+    [DefaultValue(false)]
+    public bool Wikidata { get; set; }
 }

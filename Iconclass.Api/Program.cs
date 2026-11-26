@@ -64,6 +64,11 @@ public static class Program
             options.DefaultLanguage = section.GetValue("DefaultLanguage",
                 "en")!;
             options.MaxPageSize = section.GetValue("MaxPageSize", 100);
+            options.MaxExpandedTerms = section.GetValue("MaxExpandedTerms",
+                10);
+            options.EnableWikidata = section.GetValue("EnableWikidata", true);
+            options.WikidataUserAgent = section.GetValue<string>(
+                "WikidataUserAgent");
         });
     }
 

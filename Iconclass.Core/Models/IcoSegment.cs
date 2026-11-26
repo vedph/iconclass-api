@@ -40,6 +40,12 @@ public class IcoSegment
     public string? Value { get; set; }
 
     /// <summary>
+    /// The label of <see cref="Value"/> when it is a Wikidata ID (e.g.
+    /// <c>wd:Q42</c>) and Wikidata resolution was requested; else null.
+    /// </summary>
+    public string? ValueLabel { get; set; }
+
+    /// <summary>
     /// The segment's text (label) in the requested language.
     /// </summary>
     public string? Text { get; set; }

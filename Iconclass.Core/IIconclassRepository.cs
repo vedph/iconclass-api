@@ -117,6 +117,20 @@ public interface IIconclassRepository
         string? fallbackLanguage, CancellationToken cancel = default);
 
     /// <summary>
+    /// Gets the keywords which the specified text refers to in the keyword
+    /// thesaurus, i.e. the targets (KW2) of the references whose source
+    /// (KW1) contains the text. Exact source matches come first, then
+    /// <c>see</c> references, then shorter sources.
+    /// </summary>
+    /// <param name="language">The language.</param>
+    /// <param name="text">The normalized text.</param>
+    /// <param name="limit">The maximum number of targets.</param>
+    /// <param name="cancel">The cancellation token.</param>
+    /// <returns>The distinct normalized targets, best first.</returns>
+    Task<IList<string>> GetKeywordRefTargetsAsync(string language,
+        string text, int limit, CancellationToken cancel = default);
+
+    /// <summary>
     /// Looks up the specified page of notations. Entries have
     /// <see cref="IcoLookupEntry.Notation"/> and
     /// <see cref="IcoLookupEntry.Code"/> equal to the node notation.

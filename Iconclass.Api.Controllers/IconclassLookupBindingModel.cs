@@ -42,6 +42,27 @@ public class IconclassLookupBindingModel
     public bool? DirectOnly { get; set; }
 
     /// <summary>
+    /// The sort order: <c>Hierarchy</c> (default: by distance, then tree
+    /// order) or <c>Relevance</c> (best whole-word matches first; requires
+    /// <see cref="Text"/>). With relevance, each entry has a <c>score</c>.
+    /// </summary>
+    public IcoLookupSort Sort { get; set; }
+
+    /// <summary>
+    /// True to extend the search via the keyword thesaurus when nothing is
+    /// found for <see cref="Text"/>: the keywords it refers to (e.g.
+    /// <c>Abaddon</c> → <c>Apollyon</c>) are searched instead, and listed in
+    /// each entry's <c>expandedTerms</c>.
+    /// </summary>
+    public bool ExpandRefs { get; set; }
+
+    /// <summary>
+    /// True to show Wikidata labels for Wikidata IDs used as free bracket
+    /// values (e.g. <c>11H(wd:Q42)</c>) in texts.
+    /// </summary>
+    public bool Wikidata { get; set; }
+
+    /// <summary>
     /// The page number (1-N; default: 1).
     /// </summary>
     [Range(1, int.MaxValue)]
@@ -64,6 +85,9 @@ public class IconclassLookupBindingModel
         Type = Type,
         Language = Language,
         DirectOnly = DirectOnly,
+        Sort = Sort,
+        ExpandRefs = ExpandRefs,
+        ResolveWikidata = Wikidata,
         PageNumber = PageNumber,
         PageSize = PageSize
     };

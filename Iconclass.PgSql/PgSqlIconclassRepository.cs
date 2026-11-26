@@ -634,10 +634,82 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
             _ => IcoSegmentType.Notation
         };
 
-    private static string? ToPattern(string? text) =>
-        string.IsNullOrEmpty(text)
-            ? null
-            : "%" + IcoNotationSyntax.EscapeLike(text) + "%";
+    /// <summary>
+    /// The SQL fragments for matching and ranking a set of alternative
+    /// texts against a search terms column, with their parameters.
+    /// </summary>
+    private sealed class TextFilter
+    {
+        private readonly string[] _texts;
+
+        /// <summary>
+        /// The condition: any text found in the terms.
+        /// </summary>
+        public string Where { get; }
+
+        /// <summary>
+        /// The relevance score (0-1), the best of any text: a tier (2 =
+        /// whole-word match, 1 = match at a word start, 0 = elsewhere) plus
+        /// the pg_trgm strict word similarity (0-1), divided by 3.
+        /// </summary>
+        public string Score { get; }
+
+        /// <summary>
+        /// The position of the first text in the terms (earlier is better;
+        /// the terms start with the entry's text, followed by keywords).
+        /// </summary>
+        public string Position { get; }
+
+        public TextFilter(IList<string> texts, string column)
+        {
+            _texts = [.. texts.Where(t => !string.IsNullOrEmpty(t))
+                .Distinct()];
+            Where = "(" + string.Join(" OR ", _texts.Select((_, i) =>
+                $"{column} LIKE @p{i}")) + ")";
+            // \m and \M are word start and end in PostgreSQL regexes
+            Score = "GREATEST(" + string.Join(", ", _texts.Select((_, i) =>
+                $"((CASE WHEN {column} ~ ('\\m' || @r{i} || '\\M') THEN 2 " +
+                $"WHEN {column} ~ ('\\m' || @r{i}) THEN 1 ELSE 0 END) + " +
+                $"strict_word_similarity(@q{i}, {column})) / 3.0")) + ")";
+            Position = $"strpos({column}, @q0)";
+        }
+
+        public bool IsEmpty => _texts.Length == 0;
+
+        // escapes all the non-alphanumeric characters for a regex
+        private static string EscapeRegex(string text)
+        {
+            StringBuilder sb = new(text.Length * 2);
+            foreach (char c in text)
+            {
+                if (!char.IsLetterOrDigit(c) && c != ' ') sb.Append('\\');
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        public void AddParams(NpgsqlCommand cmd)
+        {
+            for (int i = 0; i < _texts.Length; i++)
+            {
+                cmd.Parameters.Add(Param($"p{i}",
+                    "%" + IcoNotationSyntax.EscapeLike(_texts[i]) + "%",
+                    NpgsqlDbType.Text));
+                cmd.Parameters.Add(Param($"q{i}", _texts[i],
+                    NpgsqlDbType.Text));
+                cmd.Parameters.Add(Param($"r{i}", EscapeRegex(_texts[i]),
+                    NpgsqlDbType.Text));
+            }
+        }
+    }
+
+    private static TextFilter? GetTextFilter(IList<string>? texts,
+        string column)
+    {
+        if (texts == null || texts.Count == 0) return null;
+        TextFilter filter = new(texts, column);
+        return filter.IsEmpty ? null : filter;
+    }
 
     private async Task<DataPage<IcoLookupEntry>> RunPagedAsync(
         string countSql, string pageSql, Action<NpgsqlCommand> addParams,
@@ -670,6 +742,44 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
         }
         return new DataPage<IcoLookupEntry>(pageNumber, pageSize, total,
             items);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IList<string>> GetKeywordRefTargetsAsync(
+        string language, string text, int limit,
+        CancellationToken cancel = default)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0 || limit < 1) return [];
+
+        // best references first: exact source, then 'see' (the source is
+        // a non-preferred term), then shorter sources
+        await using NpgsqlCommand cmd = DataSource.CreateCommand("""
+            SELECT target_norm
+            FROM (
+              SELECT target_norm,
+                     min(CASE WHEN source_norm = @t THEN 0 ELSE 1 END) AS e,
+                     min(CASE WHEN is_see THEN 0 ELSE 1 END) AS s,
+                     min(length(source_norm)) AS l
+              FROM ic_keyword_ref
+              WHERE language = @lang AND source_norm LIKE @pat
+              GROUP BY target_norm) x
+            ORDER BY e, s, l, target_norm
+            LIMIT @limit
+            """);
+        cmd.Parameters.Add(Param("lang", language, NpgsqlDbType.Varchar));
+        cmd.Parameters.Add(Param("t", text, NpgsqlDbType.Varchar));
+        cmd.Parameters.Add(Param("pat",
+            "%" + IcoNotationSyntax.EscapeLike(text) + "%",
+            NpgsqlDbType.Varchar));
+        cmd.Parameters.Add(Param("limit", limit, NpgsqlDbType.Integer));
+
+        List<string> targets = [];
+        await using NpgsqlDataReader reader =
+            await cmd.ExecuteReaderAsync(cancel);
+        while (await reader.ReadAsync(cancel)) targets.Add(reader.GetString(0));
+        return targets;
     }
 
     /// <inheritdoc/>
@@ -707,12 +817,18 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
 
         if (query.TemplateOnly) where += " AND n.bracket = '...'";
 
-        string? pattern = ToPattern(query.Text);
-        if (pattern != null)
+        TextFilter? filter = GetTextFilter(query.Texts, "s.terms");
+        string score = "NULL::real";
+        if (filter != null)
         {
             from += " JOIN ic_notation_search s ON s.notation_id = n.id " +
                 "AND s.language = @lang";
-            where += " AND s.terms LIKE @pat";
+            where += " AND " + filter.Where;
+            if (query.Sort == IcoLookupSort.Relevance)
+            {
+                score = filter.Score;
+                order = $"{score} DESC, {filter.Position}, {order}";
+            }
         }
 
         string countSql = $"SELECT count(*) FROM {from} WHERE {where}";
@@ -721,12 +837,13 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
         string pageSql = $"""
             WITH m AS (
               SELECT row_number() OVER (ORDER BY {order}) AS rn,
-                     n.id, {distance} AS distance
+                     n.id, {distance} AS distance, {score} AS score
               FROM {from}
               WHERE {where}
               ORDER BY {order}
               OFFSET @skip LIMIT @take)
-            SELECT {NODE_COLUMNS}, t.text, t.language, m.distance::int
+            SELECT {NODE_COLUMNS}, t.text, t.language, m.distance::int,
+                   m.score::float8
             FROM m JOIN ic_notation n ON n.id = m.id
             {NODE_TEXT_JOIN}
             ORDER BY m.rn
@@ -740,8 +857,7 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
                     NpgsqlDbType.Integer));
             }
             AddLanguageParams(cmd, query.Language, query.FallbackLanguage);
-            if (pattern != null)
-                cmd.Parameters.Add(Param("pat", pattern, NpgsqlDbType.Text));
+            filter?.AddParams(cmd);
         },
         reader =>
         {
@@ -756,6 +872,7 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
                 Text = node.Text,
                 TextLanguage = node.TextLanguage,
                 Distance = reader.GetInt32(14),
+                Score = reader.IsDBNull(15) ? null : reader.GetDouble(15),
                 ChildCount = node.ChildCount,
                 HasKeys = node.KeyCode != null
             };
@@ -791,23 +908,32 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
 
         string from = "d JOIN ic_key_value v ON v.id = d.id";
         string where = $"v.kind <> {KIND_Q}";
-        string? pattern = ToPattern(query.Text);
-        if (pattern != null)
+        string order = "v.ordinal";
+        string score = "NULL::real";
+        TextFilter? filter = GetTextFilter(query.Texts, "s.terms");
+        if (filter != null)
         {
             from += " JOIN ic_key_value_search s ON s.key_value_id = v.id " +
                 "AND s.language = @lang";
-            where += " AND s.terms LIKE @pat";
+            where += " AND " + filter.Where;
+            if (query.Sort == IcoLookupSort.Relevance)
+            {
+                score = filter.Score;
+                order = $"{score} DESC, {filter.Position}, d.distance, " +
+                    "v.ordinal";
+            }
         }
 
         string with = $"WITH RECURSIVE d AS ({scope})";
         string countSql = $"{with} SELECT count(*) FROM {from} WHERE {where}";
         string pageSql = $"""
             {with}
-            SELECT {KV_COLUMNS}, t.text, t.language, d.distance
+            SELECT {KV_COLUMNS}, t.text, t.language, d.distance,
+                   ({score})::float8 AS score
             FROM {from}
             {KV_TEXT_JOIN}
             WHERE {where}
-            ORDER BY v.ordinal
+            ORDER BY {order}
             OFFSET @skip LIMIT @take
             """;
 
@@ -818,8 +944,7 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
             cmd.Parameters.Add(Param("p", query.ParentId,
                 NpgsqlDbType.Integer));
             AddLanguageParams(cmd, query.Language, query.FallbackLanguage);
-            if (pattern != null)
-                cmd.Parameters.Add(Param("pat", pattern, NpgsqlDbType.Text));
+            filter?.AddParams(cmd);
         },
         reader =>
         {
@@ -834,6 +959,7 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
                 Text = kv.Text,
                 TextLanguage = kv.TextLanguage,
                 Distance = reader.GetInt32(11),
+                Score = reader.IsDBNull(12) ? null : reader.GetDouble(12),
                 ChildCount = kv.ChildCount
             };
         }, query.PageNumber, query.PageSize, cancel);

@@ -98,6 +98,9 @@ public sealed class IconclassController : ControllerBase
     /// <param name="id">The identifier (e.g. <c>25F23(LION)(+12)</c>).
     /// Remember to URL-encode it (<c>+</c> is <c>%2B</c>).</param>
     /// <param name="language">The language (default: en).</param>
+    /// <param name="wikidata">True to show Wikidata labels for Wikidata IDs
+    /// used as free bracket values (e.g. <c>11H(wd:Q42)</c>) in texts.
+    /// </param>
     /// <param name="cancel">The cancellation token.</param>
     /// <returns>Parse result.</returns>
     [HttpGet("parse")]
@@ -106,10 +109,11 @@ public sealed class IconclassController : ControllerBase
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<IcoParseResult>> Parse(
         [FromQuery, Required, MaxLength(500)] string id,
-        [FromQuery, MaxLength(8)] string? language, CancellationToken cancel)
+        [FromQuery, MaxLength(8)] string? language,
+        [FromQuery] bool wikidata, CancellationToken cancel)
     {
         if (!_status.IsReady) return NotReady();
-        return Ok(await _service.ParseAsync(id, language, cancel));
+        return Ok(await _service.ParseAsync(id, language, wikidata, cancel));
     }
 
     /// <summary>

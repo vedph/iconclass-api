@@ -69,6 +69,13 @@ public static class IconclassServiceExtensions
                       .CreateLogger<PgSqlIconclassRepository>()));
         }
 
+        // Wikidata label provider (a singleton with its own HTTP client)
+        if (options.EnableWikidata)
+        {
+            services.AddSingleton<IWikidataLabelProvider>(_ =>
+                new WikidataLabelProvider(userAgent: options.WikidataUserAgent));
+        }
+
         // service
         services.AddSingleton(sp => new IconclassService(
             sp.GetRequiredService<IIconclassRepository>(),
@@ -76,8 +83,10 @@ public static class IconclassServiceExtensions
             {
                 DefaultLanguage = options.DefaultLanguage,
                 FallbackLanguage = options.FallbackLanguage,
-                MaxPageSize = options.MaxPageSize
-            }));
+                MaxPageSize = options.MaxPageSize,
+                MaxExpandedTerms = options.MaxExpandedTerms
+            },
+            sp.GetService<IWikidataLabelProvider>()));
 
         // status and initialization
         IconclassStatus status = new();

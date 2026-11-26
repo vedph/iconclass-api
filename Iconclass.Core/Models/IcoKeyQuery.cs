@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Iconclass.Core;
 
 /// <summary>
@@ -23,9 +25,17 @@ public class IcoKeyQuery
     public bool DirectOnly { get; set; }
 
     /// <summary>
-    /// The normalized text to find anywhere in texts or keywords, or null.
+    /// The normalized texts to find anywhere in texts or keywords (an entry
+    /// matches if any of them is found), or null for no text filter.
+    /// See <see cref="IcoTextNormalizer"/>.
     /// </summary>
-    public string? Text { get; set; }
+    public IList<string>? Texts { get; set; }
+
+    /// <summary>
+    /// The sort order. <see cref="IcoLookupSort.Relevance"/> ranks by the
+    /// best match among <see cref="Texts"/>, and requires them.
+    /// </summary>
+    public IcoLookupSort Sort { get; set; }
 
     /// <summary>
     /// The language for texts and matching.

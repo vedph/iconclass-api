@@ -25,7 +25,8 @@ internal sealed class LookupCommand : AsyncCommand<LookupCommandSettings>
     {
         await using PgSqlIconclassRepository repository = new(
             ConfigurationService.GetConnectionString(settings.Database));
-        IconclassService service = new(repository);
+        using WikidataLabelProvider wikidata = new();
+        IconclassService service = new(repository, null, wikidata);
 
         DataPage<IcoLookupEntry>? page = await service.LookupAsync(
             new IcoLookupRequest
@@ -35,6 +36,10 @@ internal sealed class LookupCommand : AsyncCommand<LookupCommandSettings>
                 Type = settings.Keys ? IcoLookupType.Key : IcoLookupType.Notation,
                 Language = settings.Language,
                 DirectOnly = settings.DirectOnly ? true : null,
+                Sort = settings.Relevance
+                    ? IcoLookupSort.Relevance : IcoLookupSort.Hierarchy,
+                ExpandRefs = settings.Expand,
+                ResolveWikidata = settings.Wikidata,
                 PageNumber = settings.PageNumber,
                 PageSize = settings.PageSize
             }, cancellationToken);
@@ -46,16 +51,23 @@ internal sealed class LookupCommand : AsyncCommand<LookupCommandSettings>
         }
 
         Table table = new();
-        table.AddColumns("Notation", "Type", "Dist", "Children", "Keys",
-            "Text");
+        table.AddColumns("Notation", "Type", "Dist", "Score", "Children",
+            "Keys", "Text");
         foreach (IcoLookupEntry e in page.Items)
         {
             table.AddRow(Markup.Escape(e.Notation), e.Type.ToString(),
                 e.Distance.ToString(CultureInfo.InvariantCulture),
+                e.Score?.ToString("0.00", CultureInfo.InvariantCulture) ?? "",
                 e.ChildCount.ToString(CultureInfo.InvariantCulture),
                 e.HasKeys ? "Y" : "", Markup.Escape(e.Text ?? ""));
         }
         AnsiConsole.Write(table);
+        if (page.Items.Count > 0 && page.Items[0].ExpandedTerms != null)
+        {
+            AnsiConsole.MarkupLine("Expanded via thesaurus to: [cyan]" +
+                Markup.Escape(string.Join(", ", page.Items[0].ExpandedTerms!))
+                + "[/]");
+        }
         AnsiConsole.MarkupLine($"Page [cyan]{page.PageNumber}[/] of " +
             $"[cyan]{page.PageCount}[/] ([cyan]{page.Total}[/] entries)");
         return 0;
@@ -96,6 +108,31 @@ internal sealed class LookupCommandSettings : DatabaseCommandSettings
     [Description("Direct children only")]
     [DefaultValue(false)]
     public bool DirectOnly { get; set; }
+
+    /// <summary>
+    /// True to sort by relevance.
+    /// </summary>
+    [CommandOption("-r|--relevance")]
+    [Description("Sort by relevance rather than by hierarchy")]
+    [DefaultValue(false)]
+    public bool Relevance { get; set; }
+
+    /// <summary>
+    /// True to extend the search via the keyword thesaurus.
+    /// </summary>
+    [CommandOption("-x|--expand")]
+    [Description("Extend the search via keyword references when nothing " +
+        "is found")]
+    [DefaultValue(false)]
+    public bool Expand { get; set; }
+
+    /// <summary>
+    /// True to resolve Wikidata labels.
+    /// </summary>
+    [CommandOption("-w|--wikidata")]
+    [Description("Show Wikidata labels for (wd:Q...) values")]
+    [DefaultValue(false)]
+    public bool Wikidata { get; set; }
 
     /// <summary>
     /// The language.

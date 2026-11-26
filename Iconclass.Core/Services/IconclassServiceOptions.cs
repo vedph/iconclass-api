@@ -21,4 +21,10 @@ public class IconclassServiceOptions
     /// The maximum page size for lookups (default: 100).
     /// </summary>
     public int MaxPageSize { get; set; } = 100;
+
+    /// <summary>
+    /// The maximum number of thesaurus keywords searched when a lookup is
+    /// extended via keyword references (default: 10).
+    /// </summary>
+    public int MaxExpandedTerms { get; set; } = 10;
 }

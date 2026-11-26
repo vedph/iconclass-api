@@ -40,8 +40,27 @@ public class IcoLookupRequest : PagingOptions
     public bool? DirectOnly { get; set; }
 
     /// <summary>
+    /// The sort order (default: hierarchical).
+    /// </summary>
+    public IcoLookupSort Sort { get; set; }
+
+    /// <summary>
+    /// True to extend the search via the keyword thesaurus when nothing is
+    /// found for <see cref="Text"/>: the keywords which the typed text
+    /// refers to (<c>see</c> and <c>see also</c>) are searched instead,
+    /// and listed in <see cref="IcoLookupEntry.ExpandedTerms"/>.
+    /// </summary>
+    public bool ExpandRefs { get; set; }
+
+    /// <summary>
+    /// True to show Wikidata labels instead of Wikidata IDs used as free
+    /// bracket values (e.g. <c>11H(wd:Q42)</c>) in texts.
+    /// </summary>
+    public bool ResolveWikidata { get; set; }
+
+    /// <summary>
     /// Returns a string that represents this object.
     /// </summary>
     public override string ToString() =>
-        $"{Type} {Id} \"{Text}\" [{Language}] {base.ToString()}";
+        $"{Type} {Id} \"{Text}\" [{Language}] {Sort} {base.ToString()}";
 }

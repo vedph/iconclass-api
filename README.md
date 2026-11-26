@@ -4,6 +4,8 @@
 - Reference library: <https://github.com/iconclass/code> (`iconclass` Python package by the Iconclass maintainers; the de-facto reference for how notations are resolved).
 - Live resolver: `https://iconclass.org/<notation>.json`, e.g. <https://iconclass.org/25F23(LION)(+12).json>, useful to check behavior.
 
+For a practical guide to importing the data, using the API and integrating it into your own API, see [DEVELOPER.md](DEVELOPER.md).
+
 This document describes how Iconclass works internally, as derived from analysis of the data files, of the official scripts (`make_sqlite.py`, `make_index.py`, `make_skos.py` in `iconclass/data`, plus `src/iconclass/__init__.py` in `iconclass/code`) and of the live resolver. Figures refer to the `iconclass/data` snapshot of November 2026.
 
 ## ID (Notation)
@@ -485,6 +487,11 @@ The ID being built can always be shown fully decoded with `parse`, including the
 - Results are paged: they come as a `DataPage<IcoLookupEntry>` with `pageNumber`, `pageSize`, `total`, `pageCount` and `items`. The page size is at most 100, configurable.
 - An invalid current ID returns 400. Use `parse` to get the details.
 - When the current ID is a compound (`A:B`), only the last notation is being built. The results' notations are prefixed with `A:`.
+- **Sort order** (`sort`):
+  - `Hierarchy` (the default) orders by distance from the current ID, then by tree order.
+  - `Relevance` orders whole-word matches first, then matches at the start of a word, then other matches. Within each group it uses the pg_trgm `strict_word_similarity`, then how early the match occurs, then the hierarchy. Each entry gets a `score` between 0 and 1.
+- **Thesaurus expansion** (`expandRefs`): when the text matches nothing, it is looked up in `ic_keyword_ref`. The keywords it refers to ("see" references first, then "see also", at most `MaxExpandedTerms`) are searched instead, and returned in each entry's `expandedTerms`. For example, `abaddon` expands to `apollyon`.
+- **Wikidata labels** (`wikidata`, also on `parse`): a free bracket value of the form `wd:Q123` is shown with its Wikidata label in texts, e.g. "santi (Francesco d'Assisi)", while notations keep the ID. Labels are fetched from the Wikidata API in the requested language, falling back to English, and cached in memory. If a label is not available, the ID is shown. The host can disable this with `EnableWikidata`.
 
 ## API
 
@@ -495,8 +502,8 @@ The endpoints are provided by `Iconclass.Api.Controllers` under `api/iconclass`.
 | `status` | – | `{ state, message, since, metadata }`; `state` = `Initializing`, `Seeding`, `Ready`, `Unavailable` or `Failed`. Always available |
 | `languages` | – | the available languages (`code`, `sourceCode`, `name`) |
 | `roots` | `language` | the 10 root classes (`IcoLookupEntry[]`) |
-| `parse` | `id`, `language` | `IcoParseResult` |
-| `lookup` | `id`, `text`, `type` (`Notation` or `Key`), `language`, `directOnly`, `pageNumber`, `pageSize` | `DataPage<IcoLookupEntry>`; 400 for an invalid `id` |
+| `parse` | `id`, `language`, `wikidata` | `IcoParseResult` |
+| `lookup` | `id`, `text`, `type` (`Notation` or `Key`), `language`, `sort` (`Hierarchy` or `Relevance`), `expandRefs`, `wikidata`, `directOnly`, `pageNumber`, `pageSize` | `DataPage<IcoLookupEntry>`; 400 for an invalid `id` |
 
 All the data endpoints return **503** with a problem description until the data are ready. See [Iconclass.Api.http](Iconclass.Api/Iconclass.Api.http) for examples, and `/scalar` for the interactive API reference.
 
@@ -529,6 +536,9 @@ app.MapControllers();
 | `StopOnInitializationFailure` | true | stop the application if initialization fails |
 | `DefaultLanguage`, `FallbackLanguage` | `en`, `en` | languages for texts |
 | `MaxPageSize` | 100 | maximum lookup page size |
+| `MaxExpandedTerms` | 10 | maximum number of thesaurus terms searched by `expandRefs` |
+| `EnableWikidata` | true | allow the `wikidata` parameter (labels fetched from the Wikidata API) |
+| `WikidataUserAgent` | generic | user agent for Wikidata requests; set it to identify your application |
 
 ### Startup and seeding
 
@@ -583,11 +593,13 @@ icocl parse "25F23(LION)(+12)" -l fr
 # look up like the builder: children, text search, keys, paging
 icocl lookup 7 -t bath -s 10 -p 2
 icocl lookup "25F23(LION)" -k
+icocl lookup 7 -t bath -r          # sort by relevance
+icocl lookup "" -t abaddon -x      # extend via the keyword thesaurus
+icocl parse "11H(wd:Q676555)59" -w -l it   # show Wikidata labels
 ```
 
 ## Open Points
 
-- **Ranking**: lookup results are ordered by distance, then by tree order. Relevance ranking (e.g. matches at the start of a word first) could be added if users need it.
-- **Keyword thesaurus**: `ic_keyword_ref` is imported but not yet used. A lookup could expand a "see" term (e.g. `Abaddon` → `Apollyon`) when nothing matches.
-- **Wikidata names** (`(wd:Q…)`) are accepted as free values, but their labels are not fetched.
 - **Shakespeare scenes** whose play node is missing are attached to `83(...)`.
+- **Thesaurus coverage**: `expandRefs` relies on `kw_LANG_refs.txt`, which exists only for en, de, fr, it and fi. Other languages get no expansion.
+- **Relevance and partial words**: relevance ranking is designed for complete words. For a partial word such as `franc`, the hierarchical order may be more useful.

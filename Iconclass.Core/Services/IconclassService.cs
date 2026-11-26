@@ -23,19 +23,40 @@ public sealed class IconclassService
 
     private readonly IIconclassRepository _repository;
     private readonly IconclassServiceOptions _options;
+    private readonly IWikidataLabelProvider? _wikidata;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="IconclassService"/> class.
     /// </summary>
     /// <param name="repository">The repository.</param>
     /// <param name="options">The options, or null for defaults.</param>
+    /// <param name="wikidata">The Wikidata label provider, or null to
+    /// disable Wikidata label resolution.</param>
     /// <exception cref="ArgumentNullException">repository</exception>
     public IconclassService(IIconclassRepository repository,
-        IconclassServiceOptions? options = null)
+        IconclassServiceOptions? options = null,
+        IWikidataLabelProvider? wikidata = null)
     {
         _repository = repository ??
             throw new ArgumentNullException(nameof(repository));
         _options = options ?? new IconclassServiceOptions();
+        _wikidata = wikidata;
+    }
+
+    /// <summary>
+    /// Gets the label to display for the specified free bracket value: its
+    /// Wikidata label when it is a Wikidata ID and resolution is requested
+    /// and available; else null.
+    /// </summary>
+    private async Task<string?> GetValueLabelAsync(string? value,
+        bool resolveWikidata, string language, CancellationToken cancel)
+    {
+        if (!resolveWikidata || _wikidata == null) return null;
+        string? qid = IcoNotationSyntax.GetWikidataId(value);
+        return qid == null
+            ? null
+            : await _wikidata.GetLabelAsync(qid, language, Fallback(language),
+                cancel);
     }
 
     #region Helpers
@@ -175,10 +196,15 @@ public sealed class IconclassService
     /// <summary>
     /// Builds the notation segments from the specified canonical path.
     /// </summary>
+    /// <param name="path">The canonical path.</param>
+    /// <param name="freeValue">The free bracket value, or null.</param>
+    /// <param name="valueLabel">The label to display in texts in place of
+    /// the free value (e.g. a Wikidata label), or null.</param>
     private static List<IcoSegment> BuildNodeSegments(IList<IcoNode> path,
-        string? freeValue)
+        string? freeValue, string? valueLabel = null)
     {
         List<IcoSegment> segments = [];
+        string? shownValue = valueLabel ?? freeValue;
         // the notation to compare with to get the step: for placeholders
         // the prefix, as the next step replaces (...) with a value
         string? previous = null;
@@ -214,8 +240,9 @@ public sealed class IconclassService
                     Code = node.Notation,
                     Step = $"({freeValue})",
                     Value = freeValue,
+                    ValueLabel = valueLabel,
                     Text = IcoPlaceholderText.BuildValueText(node.Text,
-                        freeValue!),
+                        shownValue!),
                     TextLanguage = node.TextLanguage,
                     IsFreeValue = true
                 });
@@ -255,7 +282,8 @@ public sealed class IconclassService
                 Value = type == IcoSegmentType.Name ? node.Bracket : null,
                 IsVariant = variant,
                 Text = free
-                    ? IcoPlaceholderText.Substitute(node.Text, hint, freeValue!)
+                    ? IcoPlaceholderText.Substitute(node.Text, hint,
+                        shownValue!)
                     : node.Text,
                 TextLanguage = node.TextLanguage,
                 IsFreeValue = free
@@ -381,10 +409,13 @@ public sealed class IconclassService
     /// <param name="id">The identifier.</param>
     /// <param name="language">The language for texts, or null for the
     /// default language.</param>
+    /// <param name="resolveWikidata">True to show the Wikidata labels of
+    /// Wikidata IDs used as free bracket values (e.g. <c>(wd:Q42)</c>) in
+    /// texts. This requires a Wikidata label provider.</param>
     /// <param name="cancel">The cancellation token.</param>
     /// <returns>Result.</returns>
     public async Task<IcoParseResult> ParseAsync(string? id, string? language,
-        CancellationToken cancel = default)
+        bool resolveWikidata = false, CancellationToken cancel = default)
     {
         string lang = ResolveLanguage(language);
         IcoParseResult result = new()
@@ -402,7 +433,10 @@ public sealed class IconclassService
         result.Notation = normalized;
 
         foreach (string part in IcoNotationSyntax.SplitCompound(normalized))
-            result.Notations.Add(await ParseNotationAsync(part, lang, cancel));
+        {
+            result.Notations.Add(await ParseNotationAsync(part, lang,
+                resolveWikidata, cancel));
+        }
 
         if (result.Notations.Count == 0) result.Error = "Empty identifier";
         return result;
@@ -413,10 +447,11 @@ public sealed class IconclassService
     /// </summary>
     /// <param name="notation">The normalized notation.</param>
     /// <param name="language">The resolved language code.</param>
+    /// <param name="resolveWikidata">True to resolve Wikidata labels.</param>
     /// <param name="cancel">The cancellation token.</param>
     /// <returns>Parsed notation.</returns>
     private async Task<IcoParsedNotation> ParseNotationAsync(string notation,
-        string language, CancellationToken cancel)
+        string language, bool resolveWikidata, CancellationToken cancel)
     {
         IcoParsedNotation parsed = new() { Notation = notation };
 
@@ -436,7 +471,9 @@ public sealed class IconclassService
                     parsed.Base = baseParts.Base;
                     parsed.Segments = BuildNodeSegments(
                         await _repository.GetPathAsync(b.Node.Id, language,
-                            Fallback(language), cancel), b.FreeValue);
+                            Fallback(language), cancel), b.FreeValue,
+                        await GetValueLabelAsync(b.FreeValue, resolveWikidata,
+                            language, cancel));
                 }
             }
             return parsed;
@@ -458,7 +495,9 @@ public sealed class IconclassService
             {
                 IList<IcoNode> apath = await _repository.GetPathAsync(
                     a.Node.Id, language, Fallback(language), cancel);
-                parsed.Segments = BuildNodeSegments(apath, a.FreeValue);
+                parsed.Segments = BuildNodeSegments(apath, a.FreeValue,
+                    await GetValueLabelAsync(a.FreeValue, resolveWikidata,
+                        language, cancel));
                 parsed.Error += $" (longest valid ancestor: {a.Parts.Base})";
             }
             return parsed;
@@ -466,7 +505,9 @@ public sealed class IconclassService
 
         IList<IcoNode> path = await _repository.GetPathAsync(r.Node.Id,
             language, Fallback(language), cancel);
-        parsed.Segments = BuildNodeSegments(path, r.FreeValue);
+        parsed.Segments = BuildNodeSegments(path, r.FreeValue,
+            await GetValueLabelAsync(r.FreeValue, resolveWikidata, language,
+                cancel));
         parsed.KeyCode = r.Node.KeyCode;
         parsed.HasChildren = r.Node.ChildCount > 0;
         string? baseText = parsed.Segments.Count > 0
@@ -526,6 +567,43 @@ public sealed class IconclassService
         return hints;
     }
 
+    // the resolved parameters of a lookup request
+    private sealed record LookupContext(string Language, int PageNumber,
+        int PageSize, string? Text, bool DirectOnly, IcoLookupSort Sort,
+        bool ExpandRefs, bool ResolveWikidata);
+
+    /// <summary>
+    /// Runs the specified lookup with the context text, and, if nothing is
+    /// found and expansion was requested, again with the thesaurus keywords
+    /// which the text refers to.
+    /// </summary>
+    private async Task<DataPage<IcoLookupEntry>?> RunWithExpansionAsync(
+        LookupContext ctx,
+        Func<IList<string>?, Task<DataPage<IcoLookupEntry>?>> run,
+        CancellationToken cancel)
+    {
+        DataPage<IcoLookupEntry>? page = await run(
+            ctx.Text == null ? null : [ctx.Text]);
+        if (page == null || page.Total > 0 || !ctx.ExpandRefs ||
+            ctx.Text == null)
+        {
+            return page;
+        }
+
+        IList<string> targets = await _repository.GetKeywordRefTargetsAsync(
+            ctx.Language, ctx.Text, Math.Max(1, _options.MaxExpandedTerms),
+            cancel);
+        if (targets.Count == 0) return page;
+
+        page = await run(targets);
+        if (page != null)
+        {
+            foreach (IcoLookupEntry entry in page.Items)
+                entry.ExpandedTerms = targets;
+        }
+        return page;
+    }
+
     /// <summary>
     /// Looks up the specified page of notations or keys which can be
     /// appended to the identifier being built.
@@ -540,27 +618,35 @@ public sealed class IconclassService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        string lang = ResolveLanguage(request.Language);
-        int pageNumber = Math.Max(1, request.PageNumber);
-        int pageSize = ClampPageSize(request.PageSize);
         string? text = IcoTextNormalizer.Normalize(request.Text);
         if (text.Length == 0) text = null;
-        bool directOnly = request.DirectOnly ?? text == null;
-        DataPage<IcoLookupEntry> empty = new(pageNumber, pageSize, 0, []);
+        LookupContext ctx = new(
+            ResolveLanguage(request.Language),
+            Math.Max(1, request.PageNumber),
+            ClampPageSize(request.PageSize),
+            text,
+            request.DirectOnly ?? text == null,
+            text == null ? IcoLookupSort.Hierarchy : request.Sort,
+            request.ExpandRefs,
+            request.ResolveWikidata);
+        DataPage<IcoLookupEntry> empty = new(ctx.PageNumber, ctx.PageSize, 0,
+            []);
 
         // no current ID: search the whole tree (or get roots)
         if (string.IsNullOrWhiteSpace(request.Id))
         {
             if (request.Type == IcoLookupType.Key) return empty;
-            return await _repository.LookupNotationsAsync(new IcoNotationQuery
-            {
-                DirectOnly = directOnly,
-                Text = text,
-                Language = lang,
-                FallbackLanguage = Fallback(lang),
-                PageNumber = pageNumber,
-                PageSize = pageSize
-            }, cancel);
+            return await RunWithExpansionAsync(ctx, async texts =>
+                await _repository.LookupNotationsAsync(new IcoNotationQuery
+                {
+                    DirectOnly = ctx.DirectOnly,
+                    Texts = texts,
+                    Sort = ctx.Sort,
+                    Language = ctx.Language,
+                    FallbackLanguage = Fallback(ctx.Language),
+                    PageNumber = ctx.PageNumber,
+                    PageSize = ctx.PageSize
+                }, cancel), cancel);
         }
 
         // normalize and resolve the current ID; for compounds, only the
@@ -582,40 +668,48 @@ public sealed class IconclassService
         if (r.Node == null) return null;
 
         return request.Type == IcoLookupType.Key
-            ? await LookupKeysAsync(r, head, text, directOnly, lang,
-                pageNumber, pageSize, cancel)
-            : await LookupNotationsAsync(r, head, text, directOnly, lang,
-                pageNumber, pageSize, cancel);
+            ? await LookupKeysAsync(r, head, ctx, cancel)
+            : await LookupNotationsAsync(r, head, ctx, cancel);
     }
 
     private async Task<DataPage<IcoLookupEntry>?> LookupNotationsAsync(
-        BaseResolution r, string head, string? text, bool directOnly,
-        string lang, int pageNumber, int pageSize, CancellationToken cancel)
+        BaseResolution r, string head, LookupContext ctx,
+        CancellationToken cancel)
     {
         // no notation segments can follow a key
         if (r.Parts.Key != null)
-            return new DataPage<IcoLookupEntry>(pageNumber, pageSize, 0, []);
+        {
+            return new DataPage<IcoLookupEntry>(ctx.PageNumber, ctx.PageSize,
+                0, []);
+        }
 
-        DataPage<IcoLookupEntry> page = await _repository.LookupNotationsAsync(
-            new IcoNotationQuery
-            {
-                AncestorId = r.Node!.Id,
-                TemplateOnly = r.FreeValue != null,
-                DirectOnly = directOnly,
-                Text = text,
-                Language = lang,
-                FallbackLanguage = Fallback(lang),
-                PageNumber = pageNumber,
-                PageSize = pageSize
-            }, cancel);
+        DataPage<IcoLookupEntry>? page = await RunWithExpansionAsync(ctx,
+            async texts => await _repository.LookupNotationsAsync(
+                new IcoNotationQuery
+                {
+                    AncestorId = r.Node!.Id,
+                    TemplateOnly = r.FreeValue != null,
+                    DirectOnly = ctx.DirectOnly,
+                    Texts = texts,
+                    Sort = ctx.Sort,
+                    Language = ctx.Language,
+                    FallbackLanguage = Fallback(ctx.Language),
+                    PageNumber = ctx.PageNumber,
+                    PageSize = ctx.PageSize
+                }, cancel), cancel);
+        if (page == null) return null;
 
-        // substitute the free value into template entries
+        // substitute the free value into template entries (notations get
+        // the value, texts its label if requested and available)
         Dictionary<string, string>? hints = null;
-        if (r.FreeValue != null)
+        string? shownValue = null;
+        if (r.FreeValue != null && page.Items.Count > 0)
         {
             hints = await GetPlaceholderHintsAsync(
-                $"{r.Parts.Prefix}({IcoNotationParts.PLACEHOLDER})", lang,
-                cancel);
+                $"{r.Parts.Prefix}({IcoNotationParts.PLACEHOLDER})",
+                ctx.Language, cancel);
+            shownValue = await GetValueLabelAsync(r.FreeValue,
+                ctx.ResolveWikidata, ctx.Language, cancel) ?? r.FreeValue;
         }
 
         foreach (IcoLookupEntry entry in page.Items)
@@ -629,7 +723,7 @@ public sealed class IconclassService
                     hints!.TryGetValue(entry.TextLanguage, out string? hint))
                 {
                     entry.Text = IcoPlaceholderText.Substitute(entry.Text,
-                        hint, r.FreeValue);
+                        hint, shownValue!);
                 }
             }
             entry.Notation = head + entry.Notation;
@@ -638,35 +732,38 @@ public sealed class IconclassService
     }
 
     private async Task<DataPage<IcoLookupEntry>?> LookupKeysAsync(
-        BaseResolution r, string head, string? text, bool directOnly,
-        string lang, int pageNumber, int pageSize, CancellationToken cancel)
+        BaseResolution r, string head, LookupContext ctx,
+        CancellationToken cancel)
     {
-        DataPage<IcoLookupEntry> empty = new(pageNumber, pageSize, 0, []);
+        DataPage<IcoLookupEntry> empty = new(ctx.PageNumber, ctx.PageSize, 0,
+            []);
         if (r.Node!.KeyCode == null) return empty;
 
         int? parentId = null;
         if (r.Parts.Key != null)
         {
             (IList<IcoKeyValue> kpath, string? freeValue) =
-                await ResolveKeyPathAsync(r.Node.KeyCode, r.Parts.Key, lang,
-                cancel);
+                await ResolveKeyPathAsync(r.Node.KeyCode, r.Parts.Key,
+                ctx.Language, cancel);
             if (kpath.Count == 0) return null;
             if (freeValue != null) return empty;
             parentId = kpath[^1].Id;
         }
 
-        DataPage<IcoLookupEntry> page = await _repository.LookupKeysAsync(
-            new IcoKeyQuery
+        DataPage<IcoLookupEntry>? page = await RunWithExpansionAsync(ctx,
+            async texts => await _repository.LookupKeysAsync(new IcoKeyQuery
             {
                 KeyCode = r.Node.KeyCode,
                 ParentId = parentId,
-                DirectOnly = directOnly,
-                Text = text,
-                Language = lang,
-                FallbackLanguage = Fallback(lang),
-                PageNumber = pageNumber,
-                PageSize = pageSize
-            }, cancel);
+                DirectOnly = ctx.DirectOnly,
+                Texts = texts,
+                Sort = ctx.Sort,
+                Language = ctx.Language,
+                FallbackLanguage = Fallback(ctx.Language),
+                PageNumber = ctx.PageNumber,
+                PageSize = ctx.PageSize
+            }, cancel), cancel);
+        if (page == null) return null;
 
         foreach (IcoLookupEntry entry in page.Items)
             entry.Notation = $"{head}{r.Parts.Base}(+{entry.Value})";
