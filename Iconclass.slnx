@@ -1,0 +1,19 @@
+﻿<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="buildnpub.ps1" />
+    <File Path="Dockerfile" />
+    <File Path="global.json" />
+    <File Path="nuget.config" />
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="icocl/icocl.csproj" />
+  <Project Path="Iconclass.Api.Controllers/Iconclass.Api.Controllers.csproj" />
+  <Project Path="Iconclass.Api/Iconclass.Api.csproj" />
+  <Project Path="Iconclass.Core.Test/Iconclass.Core.Test.csproj" />
+  <Project Path="Iconclass.Core/Iconclass.Core.csproj" />
+  <Project Path="Iconclass.Import.Test/Iconclass.Import.Test.csproj" />
+  <Project Path="Iconclass.Import/Iconclass.Import.csproj" />
+  <Project Path="Iconclass.PgSql/Iconclass.PgSql.csproj" />
+</Solution>

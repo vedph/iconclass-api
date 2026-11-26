@@ -1,0 +1,33 @@
+@host = http://localhost:5299
+
+### status (available also while seeding)
+GET {{host}}/api/iconclass/status
+Accept: application/json
+
+### languages
+GET {{host}}/api/iconclass/languages
+Accept: application/json
+
+### root classes
+GET {{host}}/api/iconclass/roots?language=en
+Accept: application/json
+
+### parse (URL-encode the ID: + is %2B)
+GET {{host}}/api/iconclass/parse?id=25F23(LION)(%2B12)&language=en
+Accept: application/json
+
+### parse a free bracket value (resolved via the template 11H(...)59)
+GET {{host}}/api/iconclass/parse?id=11H(FOO)59&language=de
+Accept: application/json
+
+### lookup: children of 71H
+GET {{host}}/api/iconclass/lookup?id=71H&language=en
+Accept: application/json
+
+### lookup: descendants of 7 matching "bath", page 2
+GET {{host}}/api/iconclass/lookup?id=7&text=bath&pageNumber=2&pageSize=5
+Accept: application/json
+
+### lookup: keys of 25F23(LION) matching "herald"
+GET {{host}}/api/iconclass/lookup?id=25F23(LION)&type=Key&text=herald
+Accept: application/json
