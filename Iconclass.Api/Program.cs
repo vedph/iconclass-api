@@ -55,33 +55,10 @@ public static class Program
     private static void ConfigureIconclassServices(IServiceCollection services,
         IConfiguration config)
     {
-        IConfigurationSection section = config.GetSection("Iconclass");
-
-        services.AddIconclassServices(options =>
-        {
-            options.ConnectionString = config.GetConnectionString("Iconclass");
-            options.DataDirectory = section.GetValue<string>("DataDirectory");
-            options.Languages = section.GetSection("Languages")
-                .Get<string[]>();
-            options.IncludeShakespeare = section.GetValue(
-                "IncludeShakespeare", true);
-            options.EnableAutoInitialization = section.GetValue(
-                "EnableAutoInitialization", true);
-            options.InitializationDelaySeconds = section.GetValue(
-                "InitializationDelaySeconds", 0);
-            options.InitializationRetryCount = section.GetValue(
-                "InitializationRetryCount", 10);
-            options.StopOnInitializationFailure = section.GetValue(
-                "StopOnInitializationFailure", true);
-            options.DefaultLanguage = section.GetValue("DefaultLanguage",
-                "en")!;
-            options.MaxPageSize = section.GetValue("MaxPageSize", 100);
-            options.MaxExpandedTerms = section.GetValue("MaxExpandedTerms",
-                10);
-            options.EnableWikidata = section.GetValue("EnableWikidata", true);
-            options.WikidataUserAgent = section.GetValue<string>(
-                "WikidataUserAgent");
-        });
+        // Iconclass services (section Iconclass, ConnectionStrings:Iconclass):
+        // repository, service, controllers, status, health check, and
+        // background seeding
+        services.AddIconclassServices(config);
     }
 
     /// <summary>
@@ -127,6 +104,7 @@ public static class Program
             app.MapOpenApi();
             app.MapScalarApiReference(o => o.WithTitle("Iconclass API"));
             app.MapControllers();
+            app.MapHealthChecks("/health");
 
             await app.RunAsync();
             return 0;

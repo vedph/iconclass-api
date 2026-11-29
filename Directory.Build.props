@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Version>0.0.1</Version>
+    <!-- the unified version of all the projects in this solution: bump it only here -->
+    <IconclassVersion>0.1.0</IconclassVersion>
+    <Version>$(IconclassVersion)</Version>
+    <FileVersion>$(IconclassVersion)</FileVersion>
+    <AssemblyVersion>$(IconclassVersion)</AssemblyVersion>
   </PropertyGroup>
 </Project>

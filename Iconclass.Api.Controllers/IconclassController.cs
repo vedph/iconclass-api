@@ -1,3 +1,5 @@
+using Fusi.Api.DataServices;
+using Fusi.Api.DataServices.Mvc;
 using Fusi.Tools.Data;
 using Iconclass.Core;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +18,7 @@ namespace Iconclass.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/iconclass")]
+[RequireDataReady<IconclassStatus>]
 public sealed class IconclassController : ControllerBase
 {
     private readonly IconclassService _service;
@@ -34,27 +37,17 @@ public sealed class IconclassController : ControllerBase
         _status = status ?? throw new ArgumentNullException(nameof(status));
     }
 
-    private ObjectResult NotReady() =>
-        Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: $"Iconclass data not available ({_status.State})",
-            detail: _status.Message);
-
     /// <summary>
     /// Gets the status of the Iconclass data (also available while
     /// initializing).
     /// </summary>
     /// <returns>Status.</returns>
     [HttpGet("status")]
+    [AllowWhenDataNotReady]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<IconclassStatusModel> GetStatus() => Ok(
-        new IconclassStatusModel
-        {
-            State = _status.State,
-            Message = _status.Message,
-            Since = _status.Since,
-            Metadata = _status.Metadata
-        });
+    public ActionResult<DataServiceStatusModel> GetStatus() =>
+        Ok(_status.GetSnapshot());
 
     /// <summary>
     /// Gets the languages available in the Iconclass data.
@@ -68,7 +61,6 @@ public sealed class IconclassController : ControllerBase
     public async Task<ActionResult<IList<IcoLanguage>>> GetLanguages(
         CancellationToken cancel)
     {
-        if (!_status.IsReady) return NotReady();
         return Ok(await _service.GetLanguagesAsync(cancel));
     }
 
@@ -86,7 +78,6 @@ public sealed class IconclassController : ControllerBase
     public async Task<ActionResult<IList<IcoLookupEntry>>> GetRoots(
         [FromQuery, MaxLength(8)] string? language, CancellationToken cancel)
     {
-        if (!_status.IsReady) return NotReady();
         return Ok(await _service.GetRootsAsync(language, cancel));
     }
 
@@ -112,7 +103,6 @@ public sealed class IconclassController : ControllerBase
         [FromQuery, MaxLength(8)] string? language,
         [FromQuery] bool wikidata, CancellationToken cancel)
     {
-        if (!_status.IsReady) return NotReady();
         return Ok(await _service.ParseAsync(id, language, wikidata, cancel));
     }
 
@@ -135,8 +125,6 @@ public sealed class IconclassController : ControllerBase
         [FromQuery] IconclassLookupBindingModel model,
         CancellationToken cancel)
     {
-        if (!_status.IsReady) return NotReady();
-
         DataPage<IcoLookupEntry>? page = await _service.LookupAsync(
             model.ToRequest(), cancel);
         if (page == null)
@@ -150,28 +138,3 @@ public sealed class IconclassController : ControllerBase
     }
 }
 
-/// <summary>
-/// The status of the Iconclass data.
-/// </summary>
-public class IconclassStatusModel
-{
-    /// <summary>
-    /// The state.
-    /// </summary>
-    public IconclassState State { get; set; }
-
-    /// <summary>
-    /// The state message.
-    /// </summary>
-    public string? Message { get; set; }
-
-    /// <summary>
-    /// The time of the last state change (UTC).
-    /// </summary>
-    public DateTime Since { get; set; }
-
-    /// <summary>
-    /// The metadata of the imported data, when available.
-    /// </summary>
-    public IReadOnlyDictionary<string, string>? Metadata { get; set; }
-}

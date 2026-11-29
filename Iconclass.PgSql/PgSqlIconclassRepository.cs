@@ -145,12 +145,44 @@ public sealed class PgSqlIconclassRepository : IIconclassRepository,
         }
     }
 
+    // the names of the tables in the public schema not belonging to
+    // Iconclass (whose tables all have prefix ic_)
+    private List<string> GetForeignTables()
+    {
+        using NpgsqlConnection connection = DataSource.OpenConnection();
+        using NpgsqlCommand cmd = new("SELECT tablename FROM pg_tables " +
+            "WHERE schemaname='public' AND tablename NOT LIKE 'ic\\_%' " +
+            "ORDER BY tablename", connection);
+        List<string> tables = [];
+        using NpgsqlDataReader reader = cmd.ExecuteReader();
+        while (reader.Read()) tables.Add(reader.GetString(0));
+        return tables;
+    }
+
     /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">the existing database
+    /// to recreate contains tables not belonging to Iconclass: it is not
+    /// an Iconclass database, and it is never dropped.</exception>
     public Task CreateAsync(bool recreate, CancellationToken cancel = default)
     {
         if (_dbManager.Exists(_databaseName))
         {
             if (!recreate) return Task.CompletedTask;
+
+            // never drop a database containing anything else than Iconclass
+            // data (e.g. a wrong connection string)
+            List<string> foreign = GetForeignTables();
+            if (foreign.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Database {_databaseName} contains tables not " +
+                    "belonging to Iconclass (" +
+                    string.Join(", ", foreign.Take(10)) +
+                    (foreign.Count > 10 ? ", ..." : "") +
+                    "): it is not an Iconclass database, and it is never " +
+                    "dropped. Use another database name.");
+            }
+
             _logger.LogInformation("Removing database {Database}",
                 _databaseName);
             _dbManager.RemoveDatabase(_databaseName);

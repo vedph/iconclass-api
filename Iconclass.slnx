@@ -1,5 +1,6 @@
-﻿<Solution>
+<Solution>
   <Folder Name="/Solution Items/">
+    <File Path="CHANGELOG.md" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
     <File Path="buildnpub.ps1" />
@@ -9,12 +10,15 @@
     <File Path="nuget.config" />
     <File Path="README.md" />
   </Folder>
+  <Project Path="icocl.Test/icocl.Test.csproj" />
   <Project Path="icocl/icocl.csproj" />
+  <Project Path="Iconclass.Api.Controllers.Test/Iconclass.Api.Controllers.Test.csproj" />
   <Project Path="Iconclass.Api.Controllers/Iconclass.Api.Controllers.csproj" />
   <Project Path="Iconclass.Api/Iconclass.Api.csproj" />
   <Project Path="Iconclass.Core.Test/Iconclass.Core.Test.csproj" />
   <Project Path="Iconclass.Core/Iconclass.Core.csproj" />
   <Project Path="Iconclass.Import.Test/Iconclass.Import.Test.csproj" />
   <Project Path="Iconclass.Import/Iconclass.Import.csproj" />
+  <Project Path="Iconclass.PgSql.Test/Iconclass.PgSql.Test.csproj" />
   <Project Path="Iconclass.PgSql/Iconclass.PgSql.csproj" />
 </Solution>

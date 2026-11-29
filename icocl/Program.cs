@@ -95,6 +95,8 @@ public static class Program
                       .WithDescription("Parse an Iconclass identifier");
                 config.AddCommand<LookupCommand>("lookup")
                       .WithDescription("Look up notations or keys to build an identifier");
+                config.AddCommand<InfoCommand>("info")
+                      .WithDescription("Show the state of an Iconclass database");
             });
 
             int result = await app.RunAsync(args);

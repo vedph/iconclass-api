@@ -4,16 +4,18 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Unified version for all packages, e.g.: -->
-    <PackageVersion Include="Iconclass.Api" Version="0.0.1" />
-    <PackageVersion Include="Iconclass.Api.Controllers" Version="0.0.1" />
-    <PackageVersion Include="Iconclass.Core" Version="0.0.1" />
-    <PackageVersion Include="Iconclass.Import" Version="0.0.1" />
-    <PackageVersion Include="Iconclass.PgSql" Version="0.0.1" />
-    <PackageVersion Include="icocl" Version="0.0.1" />
+    <PackageVersion Include="Iconclass.Api" Version="$(IconclassVersion)" />
+    <PackageVersion Include="Iconclass.Api.Controllers" Version="$(IconclassVersion)" />
+    <PackageVersion Include="Iconclass.Core" Version="$(IconclassVersion)" />
+    <PackageVersion Include="Iconclass.Import" Version="$(IconclassVersion)" />
+    <PackageVersion Include="Iconclass.PgSql" Version="$(IconclassVersion)" />
+    <PackageVersion Include="icocl" Version="$(IconclassVersion)" />
     <!-- External dependencies for all packages -->
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Fusi.Cli.Config" Version="2.0.0" />
     <PackageVersion Include="Fusi.Cli.Logging" Version="2.0.0" />
+    <PackageVersion Include="Fusi.Api.DataServices" Version="0.1.0" />
+    <PackageVersion Include="Fusi.Api.DataServices.Mvc" Version="0.1.0" />
     <PackageVersion Include="Fusi.DbManager.PgSql" Version="7.0.0" />
     <PackageVersion Include="Fusi.Microsoft.Extensions.Configuration.InMemoryJson" Version="6.0.0" />
     <PackageVersion Include="Fusi.Text" Version="8.0.2" />
@@ -27,7 +29,7 @@
     <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.3.0" />
-    <PackageVersion Include="Serilog" Version="4.4.0" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.0" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.0" />
     <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.0" />

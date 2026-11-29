@@ -1,3 +1,4 @@
+using Fusi.Api.DataServices;
 using Iconclass.Core;
 using System;
 using System.Collections.Generic;
@@ -6,9 +7,13 @@ namespace Iconclass.Api.Controllers;
 
 /// <summary>
 /// Options for the Iconclass API services, as configured via
-/// <see cref="IconclassServiceExtensions.AddIconclassServices"/>.
+/// <see cref="IconclassServiceExtensions.AddIconclassServices(Microsoft.Extensions.DependencyInjection.IServiceCollection, Action{IconclassServicesOptions})"/>. The initialization options
+/// (<c>EnableAutoInitialization</c>, <c>InitializationDelaySeconds</c>,
+/// <c>InitializationRetryCount</c>, <c>InitializationRetryDelaySeconds</c>,
+/// <c>StopOnInitializationFailure</c>) are inherited from
+/// <see cref="DataInitializationOptions"/>.
 /// </summary>
-public class IconclassServicesOptions
+public class IconclassServicesOptions : DataInitializationOptions
 {
     /// <summary>
     /// The PostgreSQL connection string, including the database name
@@ -28,13 +33,6 @@ public class IconclassServicesOptions
     }
 
     /// <summary>
-    /// True to check the database on startup, and seed it from
-    /// <see cref="DataDirectory"/> when it is missing or incomplete
-    /// (default: true). When false, the database is assumed to be ready.
-    /// </summary>
-    public bool EnableAutoInitialization { get; set; } = true;
-
-    /// <summary>
     /// The directory with the Iconclass data files to seed the database
     /// from, i.e. a local copy of <c>https://github.com/iconclass/data</c>.
     /// When null or not containing data files, no seeding occurs.
@@ -52,29 +50,6 @@ public class IconclassServicesOptions
     /// seeding (default: true).
     /// </summary>
     public bool IncludeShakespeare { get; set; } = true;
-
-    /// <summary>
-    /// The delay in seconds before initialization starts (default: 0),
-    /// e.g. to let a database container start.
-    /// </summary>
-    public int InitializationDelaySeconds { get; set; }
-
-    /// <summary>
-    /// The number of attempts to connect to the database on startup
-    /// (default: 10).
-    /// </summary>
-    public int InitializationRetryCount { get; set; } = 10;
-
-    /// <summary>
-    /// The delay in seconds between connection attempts (default: 3).
-    /// </summary>
-    public int InitializationRetryDelaySeconds { get; set; } = 3;
-
-    /// <summary>
-    /// True to stop the application when initialization fails (default:
-    /// true).
-    /// </summary>
-    public bool StopOnInitializationFailure { get; set; } = true;
 
     /// <summary>
     /// The default language (default: <c>en</c>).
@@ -110,4 +85,25 @@ public class IconclassServicesOptions
     /// Wikimedia asks automated clients to use a descriptive user agent.
     /// </summary>
     public string? WikidataUserAgent { get; set; }
+
+    /// <summary>
+    /// Validates these options.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">invalid options</exception>
+    public override void Validate()
+    {
+        base.Validate();
+        if (RepositoryFactory == null && string.IsNullOrWhiteSpace(ConnectionString))
+        {
+            throw new InvalidOperationException(
+                "Iconclass services require a connection string " +
+                "(IconclassServicesOptions.ConnectionString, or " +
+                "ConnectionStrings:Iconclass in configuration)");
+        }
+        if (MaxPageSize < 1)
+        {
+            throw new InvalidOperationException(
+                "Iconclass MaxPageSize must be greater than 0");
+        }
+    }
 }

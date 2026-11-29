@@ -115,12 +115,15 @@ Steps 3 and 5 can be merged: if you set `Iconclass:DataDirectory` in `Iconclass.
 
 ## 3. Importing Data
 
-The input is always a local copy of [iconclass/data](https://github.com/iconclass/data), i.e. the folder containing `notations.txt`, `keys.txt`, `txt/` and `kw/`. To update the data, pull the repository and import again. An import always **recreates** the database from scratch.
+The input is always a local copy of [iconclass/data](https://github.com/iconclass/data), i.e. the folder containing `notations.txt`, `keys.txt`, `txt/` and `kw/`. To update the data, pull the repository and import again with `--force`. An import always **recreates** the database from scratch.
+
+The API and `icocl` share the same seeder (`IconclassSeeder`, in `Iconclass.Import`). A database is recreated only if all its tables are Iconclass tables (prefix `ic_`). A database which also contains other tables, e.g. because of a wrong connection string, is never dropped: the import fails with an explicit message.
 
 ### With the CLI
 
 ```sh
-icocl import <DATA_DIR> [-d <DATABASE>] [-l <LANGUAGE>]... [--no-shakespeare]
+icocl import <DATA_DIR> [-d <DATABASE>] [-l <LANGUAGE>]... [--no-shakespeare] [-f]
+icocl info [-d <DATABASE>]
 ```
 
 | option             | default     | meaning                                                                                                                                                         |
@@ -128,6 +131,7 @@ icocl import <DATA_DIR> [-d <DATABASE>] [-l <LANGUAGE>]... [--no-shakespeare]
 | `-d`, `--database` | `iconclass` | the database name                                                                                                                                               |
 | `-l`, `--language` | all         | languages to import (repeatable), as BCP 47 (`ja`, `cs`) or folder codes (`jp`, `cz`). English is always imported, because it is the fallback for missing texts |
 | `--no-shakespeare` | false       | skip the 748 text-only Shakespeare scene notations                                                                                                              |
+| `-f`, `--force`    | false       | reimport even when the database is ready (it is recreated) |
 
 The connection string template is read from `icocl/appsettings.json` (`ConnectionStrings:Default`, where `{0}` is the database name) and can be overridden with the `ConnectionStrings__Default` environment variable:
 
@@ -135,6 +139,9 @@ The connection string template is read from `icocl/appsettings.json` (`Connectio
 export ConnectionStrings__Default="Host=myhost;Username=me;Password=secret;Database={0}"
 icocl import ./iconclass-data -l en -l de -l it
 ```
+
+- `import` checks the database first: when it is ready, it does nothing, unless you add `--force`. A missing or incomplete database is imported.
+- `info` shows whether the database is ready, and its metadata, without changing anything. It returns 0 when ready and 3 when not.
 
 The CLI logs each step to the console and to `icocl-log*.txt`.
 
@@ -259,6 +266,7 @@ Until the data are ready, every endpoint except `status` returns `503` with a pr
 
 ```json
 {
+  "name": "Iconclass",
   "state": "Ready",
   "message": "Database ready",
   "since": "2026-11-26T11:35:33Z",
@@ -268,6 +276,7 @@ Until the data are ready, every endpoint except `status` returns `503` with a pr
     "notations": "41464",
     "source_commit": "…"
   }
+  "isReady": true
 }
 ```
 
@@ -475,6 +484,8 @@ See [Iconclass.Api.http](Iconclass.Api/Iconclass.Api.http) for ready-to-run requ
 
 ## 6. Adding the Iconclass API to Your Own API
 
+Iconclass follows the shared data service architecture described in the developer guide of the `Fusi.Api.DataServices` solution (its `DEVELOPER.md`).
+
 ### Minimal Setup
 
 Reference the `Iconclass.Api.Controllers` package. It brings in Core, Import and PgSql. Then, in `Program.cs`:
@@ -484,11 +495,8 @@ using Iconclass.Api.Controllers;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddIconclassServices(options =>
-{
-    options.ConnectionString = builder.Configuration.GetConnectionString("Iconclass");
-    options.DataDirectory = builder.Configuration["Iconclass:DataDirectory"];
-});
+// options from the Iconclass section and ConnectionStrings:Iconclass
+builder.Services.AddIconclassServices(builder.Configuration);
 
 WebApplication app = builder.Build();
 app.MapControllers();   // the Iconclass endpoints are under /api/iconclass
@@ -497,14 +505,30 @@ app.Run();
 
 `AddIconclassServices` registers:
 
+- `IconclassServicesOptions`;
 - the repository (PostgreSQL);
 - `IconclassService`;
-- the Wikidata label provider;
-- the shared `IconclassStatus`;
-- the background service that initializes the database;
+- the Wikidata label provider (if enabled);
+- the seeder (`IconclassSeeder`);
+- the shared `IconclassStatus` (also as `DataServiceStatus`);
+- the health check `iconclass`;
+- the background service that initializes the database, unless `EnableAutoInitialization` is false;
 - the controllers, as an MVC application part. No `AddApplicationPart` call is needed.
 
+Calling it more than once has no further effect. The options are validated when you call it: for instance, a missing connection string throws an `InvalidOperationException` at startup.
+
 Your API keeps its own controllers, authentication, CORS and so on. The Iconclass endpoints do not require authorization. If you need it, add a policy to the `api/iconclass` routes, for example with a convention or with endpoint filters in your host.
+
+You can also set the options in code:
+
+```cs
+builder.Services.AddIconclassServices(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("Iconclass");
+    options.DataDirectory = "/data/iconclass";
+    options.StopOnInitializationFailure = false;
+});
+```
 
 ### Options
 
@@ -515,8 +539,8 @@ Your API keeps its own controllers, authentication, CORS and so on. The Iconclas
 | `Languages`                                                   | all        | languages to import when seeding                                                                                                                |
 | `IncludeShakespeare`                                          | true       | import the Shakespeare scenes when seeding                                                                                                      |
 | `EnableAutoInitialization`                                    | true       | check and seed the database on startup. When false, the database is assumed to be ready                                                         |
-| `InitializationDelaySeconds`                                  | 0          | wait before initializing, e.g. for a database container                                                                                         |
-| `InitializationRetryCount`, `InitializationRetryDelaySeconds` | 10, 3      | retries while the database is unreachable                                                                                                       |
+| `InitializationDelaySeconds`                                  | 0          | wait before initializing                                                                                                                        |
+| `InitializationRetryCount`, `InitializationRetryDelaySeconds` | 10, 3      | retries while the database is unreachable (transient errors only)                                                                               |
 | `StopOnInitializationFailure`                                 | true       | stop the host if initialization fails                                                                                                           |
 | `DefaultLanguage`, `FallbackLanguage`                         | `en`, `en` | languages for texts (set the fallback to null to disable it)                                                                                    |
 | `MaxPageSize`                                                 | 100        | the maximum lookup page size                                                                                                                    |
@@ -525,9 +549,11 @@ Your API keeps its own controllers, authentication, CORS and so on. The Iconclas
 | `WikidataUserAgent`                                           | generic    | the user agent for Wikidata requests. Wikimedia asks automated clients to identify themselves, so set it to your application's name and contact |
 | `RepositoryFactory`                                           | null       | a custom `IIconclassRepository` factory (see below)                                                                                             |
 
+The initialization options are inherited from `DataInitializationOptions`, and are the same for all the data services.
+
 ### Binding Options from Configuration
 
-`Iconclass.Api` reads the options from an `Iconclass` section, which you can copy into your own host:
+`AddIconclassServices(IConfiguration)` binds the `Iconclass` section, using `ConnectionStrings:Iconclass` when the section has no `ConnectionString`. Empty `DataDirectory` and `WikidataUserAgent` values are treated as not set. An optional delegate can further change the options after binding:
 
 ```json
 {
@@ -537,7 +563,7 @@ Your API keeps its own controllers, authentication, CORS and so on. The Iconclas
   "Iconclass": {
     "DataDirectory": "/data/iconclass",
     "Languages": ["en", "de", "it"],
-    "InitializationDelaySeconds": 5,
+    "StopOnInitializationFailure": false,
     "EnableWikidata": true,
     "WikidataUserAgent": "MyApp/1.0 (https://example.org; admin@example.org)"
   }
@@ -545,35 +571,34 @@ Your API keeps its own controllers, authentication, CORS and so on. The Iconclas
 ```
 
 ```cs
-IConfigurationSection section = builder.Configuration.GetSection("Iconclass");
-builder.Services.AddIconclassServices(options =>
-{
-    options.ConnectionString = builder.Configuration.GetConnectionString("Iconclass");
-    options.DataDirectory = section["DataDirectory"];
-    options.Languages = section.GetSection("Languages").Get<string[]>();
-    options.InitializationDelaySeconds = section.GetValue("InitializationDelaySeconds", 0);
-    options.WikidataUserAgent = section["WikidataUserAgent"];
-});
+builder.Services.AddIconclassServices(builder.Configuration,
+    options => options.MaxPageSize = 50);
 ```
 
 Every setting can be overridden with environment variables, such as `ConnectionStrings__Iconclass`, `Iconclass__DataDirectory` and `Iconclass__Languages__0`.
 
+In a host integrating several data services, set `StopOnInitializationFailure` to `false`. An Iconclass failure is then logged and reported by its status and health check, and its endpoints return 503, without stopping the host.
+
 ### Startup, Seeding and Logs
 
-Initialization runs in the background, so the host starts serving immediately; the Iconclass endpoints return `503` until the data are ready. Every step is logged with the `Iconclass:` prefix. Configure a console sink, for example Serilog's or the default console logger, to see the steps in `docker logs`:
+Initialization runs in the background, so the host starts serving immediately. The Iconclass endpoints return `503` (with a `Retry-After` header while initializing or seeding) until the data are ready. Every step is logged with the `Iconclass:` prefix (category `Fusi.Api.DataServices.DataInitialization.Iconclass`). Configure a console sink, for example Serilog's or the default console logger, to see the steps in `docker logs`:
 
 ```txt
-[INF] Iconclass: initialization started
-[INF] Iconclass: checking database...
-[INF] Iconclass: database not found or incomplete: seeding from /data/iconclass (languages: all)
+[INF] Iconclass: initialization started (PostgreSQL host=db;database=iconclass;username=postgres;password=***; source: /data/iconclass (languages: all))
+[WRN] Iconclass: data store not reachable (attempt 1/10): ... Retrying in 3s...
+[INF] Iconclass: checking data...
+[INF] Iconclass: data not ready: database not found or incomplete (import not completed)
+[INF] Iconclass: seeding started
 [INF] ... ic_notation_closure: 272633 rows
 [INF] ... Building constraints and indexes...
-[INF] Iconclass: seeding completed in 00:00:25.5; database ready (import_completed=…, languages=…)
+[INF] Iconclass: seeding completed in 00:00:25.5; data ready (import_completed=…, languages=…)
 ```
 
-At later starts the API logs `Iconclass: database ready (…)` and skips seeding. If the database is missing and no data files are found, it logs a warning that explains how to provide them.
+At later starts the API logs `Iconclass: data ready (…)` and skips seeding. If the database is missing and no data files are found, it logs a warning that explains how to provide them, and its state is `Unavailable`.
 
-To refresh the data, re-import with `icocl`, or drop the database and restart the API with the new data files.
+To refresh the data, re-import with `icocl import --force`, or drop the database and restart the API with the new data files.
+
+The health check `iconclass` is Healthy when ready, Degraded while initializing or seeding (HTTP 200 by default), and Unhealthy when unavailable or failed (503). The standalone API maps it to `/health`. In code, you can wait for the data with `await iconclassStatus.WaitUntilReadyAsync(cancel)`.
 
 ### Docker
 
@@ -593,12 +618,13 @@ services:
     depends_on: [iconclass-db]
     environment:
       ConnectionStrings__Iconclass: "Host=iconclass-db;Username=postgres;Password=postgres;Database=iconclass"
-      Iconclass__InitializationDelaySeconds: "5"
     volumes:
       - ./iconclass-data:/data/iconclass:ro
 volumes:
   iconclass-pg:
 ```
+
+There is no need for `InitializationDelaySeconds`: retries handle a database that is still starting.
 
 ### Using the Service without Controllers
 
@@ -629,8 +655,8 @@ To import from code, use `new IconclassImporter(repository, loggerFactory).Impor
 
 ## 7. Working on the Solution
 
-- **Build and test**: `dotnet build Iconclass.slnx` and `dotnet test --solution Iconclass.slnx`. The tests need no database and no network.
-- **Versioning**: the version is centralized in `Directory.Build.props`, and package versions in `Directory.Packages.props`.
+- **Build and test**: `dotnet build Iconclass.slnx` and `dotnet test --solution Iconclass.slnx` (xUnit v3). `Iconclass.PgSql.Test` and the host tests in `Iconclass.Api.Controllers.Test` need a local PostgreSQL server (user and password `postgres`): they import a small synthetic data set into their own `iconclass-test-*` databases, and drop them. The other tests need no database and no network.
+- **Versioning**: the version is centralized in `Directory.Build.props` (`IconclassVersion`), and package versions in `Directory.Packages.props`.
 - **Packaging**: `.\buildnpub.ps1 -Pack` packs Core, Import, PgSql and Api.Controllers in dependency order. Add `-PushLocal` to add the packages to the local feed, or `-PushNuGet` to push them to NuGet.org.
 - **Schema changes**: edit `Iconclass.PgSql/Assets/Schema.pgsql` (tables) and `PostLoad.pgsql` (foreign keys and indexes). Then update the `COPY` column lists in `PgSqlIconclassRepository.WriteData`, and re-import.
 - **Local database for testing**: run a disposable `postgres:18` container on a free port, and point the `ConnectionStrings__…` environment variables to it.

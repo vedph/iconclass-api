@@ -499,7 +499,7 @@ The endpoints are provided by `Iconclass.Api.Controllers` under `api/iconclass`.
 
 | endpoint | parameters | returns |
 | --- | --- | --- |
-| `status` | – | `{ state, message, since, metadata }`; `state` = `Initializing`, `Seeding`, `Ready`, `Unavailable` or `Failed`. Always available |
+| `status` | – | `{ name, state, message, since, metadata, isReady }`; `state` = `Initializing`, `Seeding`, `Ready`, `Unavailable` or `Failed`. Always available |
 | `languages` | – | the available languages (`code`, `sourceCode`, `name`) |
 | `roots` | `language` | the 10 root classes (`IcoLookupEntry[]`) |
 | `parse` | `id`, `language`, `wikidata` | `IcoParseResult` |
@@ -512,17 +512,20 @@ All the data endpoints return **503** with a problem description until the data 
 Reference the `Iconclass.Api.Controllers` package. Then, in `Program.cs`:
 
 ```cs
+// options from the Iconclass section and ConnectionStrings:Iconclass
+builder.Services.AddIconclassServices(builder.Configuration);
+
+// or in code
 builder.Services.AddIconclassServices(options =>
 {
     options.ConnectionString = builder.Configuration.GetConnectionString("Iconclass");
     options.DataDirectory = "/data/iconclass";   // seed from here if needed
-    options.InitializationDelaySeconds = 5;       // e.g. wait for a DB container
 });
 // ...
 app.MapControllers();
 ```
 
-`AddIconclassServices` registers the repository (PostgreSQL by default, or `options.RepositoryFactory` for a custom one), the `IconclassService`, the status, the controllers (as an application part) and the initialization service. The options are:
+`AddIconclassServices` registers the repository (PostgreSQL by default, or `options.RepositoryFactory` for a custom one), the `IconclassService`, the seeder, the status, the `iconclass` health check, the controllers (as an application part) and the initialization service, following the shared data service architecture (`Fusi.Api.DataServices`; see [DEVELOPER.md](DEVELOPER.md#6-adding-the-iconclass-api-to-your-own-api)). The options are:
 
 | option | default | meaning |
 | --- | --- | --- |
@@ -544,9 +547,9 @@ app.MapControllers();
 
 On startup the initialization service runs in the background and logs each step to the console, prefixed with `Iconclass:`:
 
-1. Wait `InitializationDelaySeconds`, if set, then check the database. Connection failures are retried.
+1. Wait `InitializationDelaySeconds`, if set (usually not needed), then check the database. Transient connection failures are retried.
 2. If the database exists and `import_completed` is present, the API is **ready**.
-3. Otherwise, if `DataDirectory` contains the data files, the database is **(re)created and seeded**. The progress of each step and table is logged, e.g. `ic_notation_closure: 272633 rows`. The API becomes ready when seeding is complete, after about 30 seconds.
+3. Otherwise, if `DataDirectory` contains the data files, the database is **(re)created and seeded**. A database is recreated only if all its tables are Iconclass tables: a database with other tables (e.g. a wrong connection string) is never dropped. The progress of each step and table is logged, e.g. `ic_notation_closure: 272633 rows`. The API becomes ready when seeding is complete, after about 30 seconds.
 4. Otherwise the state is **unavailable**: a warning explains how to provide the data, and the endpoints return 503.
 
 In the host `Iconclass.Api`, the settings come from `appsettings.json` and can be overridden by environment variables:
@@ -554,7 +557,7 @@ In the host `Iconclass.Api`, the settings come from `appsettings.json` and can b
 - `ConnectionStrings__Iconclass`
 - `Iconclass__DataDirectory`
 - `Iconclass__Languages__0` (and further indexes)
-- `Iconclass__InitializationDelaySeconds`, and the other options under `Iconclass__`
+- `Iconclass__StopOnInitializationFailure`, and the other options under `Iconclass__`
 
 ### Docker
 
@@ -572,7 +575,6 @@ services:
     depends_on: [iconclass-db]
     environment:
       ConnectionStrings__Iconclass: "Host=iconclass-db;Username=postgres;Password=postgres;Database=iconclass"
-      Iconclass__InitializationDelaySeconds: "5"
     volumes:
       - ./iconclass-data:/data/iconclass:ro   # git clone https://github.com/iconclass/data
 ```
@@ -584,8 +586,12 @@ Use `docker logs iconclass-api` to see whether the database was found or seeded,
 The connection string template is `ConnectionStrings:Default` in `appsettings.json`, where `{0}` stands for the database name. It can be overridden with the `ConnectionStrings__Default` environment variable.
 
 ```sh
-# import (always recreates the database); all languages unless -l is used
-icocl import D:\data\iconclass -d iconclass [-l en -l de] [--no-shakespeare]
+# import into a missing or incomplete database; a ready one is left untouched
+# unless --force is set (which recreates it); all languages unless -l is used
+icocl import D:\data\iconclass -d iconclass [-l en -l de] [--no-shakespeare] [--force]
+
+# show whether the database is ready, and its metadata
+icocl info -d iconclass
 
 # parse an ID, showing its segments
 icocl parse "25F23(LION)(+12)" -l fr
